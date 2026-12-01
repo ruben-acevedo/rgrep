@@ -26,6 +26,8 @@ cases = [
     (["-efoo", "-e", "bar"], b"foo\nbar\nbaz\n"),
     (["-E", r"(a)\1"], b"ab\naa\n"),
     (["-xP", "a|ab"], b"abc\nab\na\n"),
+    (["-Px", "(*UTF)a"], b"a\nab\nba\n"),
+    (["-Pix", "(?x)a # comment"], b"A\nAB\nBA\n"),
     (["--", "-foo"], b"-foo\nfoo\n"),
     (["-H", "foo", "-"], b"foo\n"),
     (["-l", "foo", "-"], b"foo\n"),

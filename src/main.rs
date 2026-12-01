@@ -177,7 +177,7 @@ fn scan(
     mut input: impl BufRead,
     output: &mut impl Write,
     options: &Options,
-    matcher: &Matcher,
+    matcher: &mut Matcher,
     name: &OsStr,
 ) -> io::Result<bool> {
     let label: &[u8] = if name == "-" {
@@ -240,7 +240,7 @@ fn run() -> Result<u8, String> {
             .map_err(|error| error.to_string())?;
         return Ok(0);
     };
-    let matcher = Matcher::compile(
+    let mut matcher = Matcher::compile(
         options.syntax.unwrap_or(Syntax::Basic),
         &options.patterns,
         options.ignore_case,
@@ -250,10 +250,23 @@ fn run() -> Result<u8, String> {
     let mut failed = false;
     for name in &options.files {
         let result = if name == "-" {
-            scan(io::stdin().lock(), &mut stdout, &options, &matcher, name)
+            scan(
+                io::stdin().lock(),
+                &mut stdout,
+                &options,
+                &mut matcher,
+                name,
+            )
         } else {
-            File::open(name)
-                .and_then(|file| scan(BufReader::new(file), &mut stdout, &options, &matcher, name))
+            File::open(name).and_then(|file| {
+                scan(
+                    BufReader::new(file),
+                    &mut stdout,
+                    &options,
+                    &mut matcher,
+                    name,
+                )
+            })
         };
         match result {
             Ok(true) if matches!(options.output, Output::Quiet) => return Ok(0),

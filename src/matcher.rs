@@ -1,7 +1,9 @@
 use std::ffi::CString;
 use std::io;
 use std::mem::MaybeUninit;
-use std::ptr;
+use std::ptr::{self, NonNull};
+
+use pcre2_sys as pcre;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Syntax {
@@ -21,7 +23,7 @@ pub enum Matcher {
         patterns: Vec<PosixRegex>,
         whole_line: bool,
     },
-    Perl(Vec<pcre2::bytes::Regex>),
+    Perl(Option<PerlRegex>),
 }
 
 impl Matcher {
@@ -58,28 +60,17 @@ impl Matcher {
                 if patterns.len() > 1 {
                     return Err("-P supports only one pattern".into());
                 }
-                let patterns = patterns
-                    .iter()
-                    .map(|pattern| {
-                        let pattern =
-                            std::str::from_utf8(pattern).map_err(|error| error.to_string())?;
-                        let pattern = if whole_line {
-                            format!(r"\A(?:{pattern})\z")
-                        } else {
-                            pattern.to_owned()
-                        };
-                        pcre2::bytes::RegexBuilder::new()
-                            .caseless(ignore_case)
-                            .build(&pattern)
-                            .map_err(|error| error.to_string())
-                    })
-                    .collect::<Result<_, String>>()?;
-                Self::Perl(patterns)
+                Self::Perl(
+                    patterns
+                        .first()
+                        .map(|pattern| PerlRegex::compile(pattern, ignore_case, whole_line))
+                        .transpose()?,
+                )
             }
         })
     }
 
-    pub fn is_match(&self, line: &[u8]) -> io::Result<bool> {
+    pub fn is_match(&mut self, line: &[u8]) -> io::Result<bool> {
         match self {
             Self::Fixed {
                 patterns,
@@ -115,15 +106,88 @@ impl Matcher {
                 }
                 Ok(false)
             }
-            Self::Perl(patterns) => {
-                for pattern in patterns {
-                    if pattern.is_match(line).map_err(io::Error::other)? {
-                        return Ok(true);
-                    }
-                }
-                Ok(false)
-            }
+            Self::Perl(Some(pattern)) => pattern.is_match(line),
+            Self::Perl(None) => Ok(false),
         }
+    }
+}
+
+pub struct PerlRegex {
+    code: NonNull<pcre::pcre2_code_8>,
+    match_data: NonNull<pcre::pcre2_match_data_8>,
+}
+
+impl PerlRegex {
+    fn compile(pattern: &[u8], ignore_case: bool, whole_line: bool) -> Result<Self, String> {
+        std::str::from_utf8(pattern).map_err(|error| error.to_string())?;
+        let mut flags = 0;
+        if ignore_case {
+            flags |= pcre::PCRE2_CASELESS;
+        }
+        if whole_line {
+            flags |= pcre::PCRE2_ANCHORED | pcre::PCRE2_ENDANCHORED;
+        }
+        let mut status = 0;
+        let mut offset = 0;
+        // SAFETY: The pattern is readable for its given length and both outputs are writable.
+        unsafe {
+            let code = pcre::pcre2_compile_8(
+                pattern.as_ptr(),
+                pattern.len(),
+                flags,
+                &mut status,
+                &mut offset,
+                ptr::null_mut(),
+            );
+            let code = NonNull::new(code)
+                .ok_or_else(|| format!("PCRE2 at byte {offset}: {}", perl_error(status)))?;
+            let data = pcre::pcre2_match_data_create_from_pattern_8(code.as_ptr(), ptr::null_mut());
+            let Some(match_data) = NonNull::new(data) else {
+                pcre::pcre2_code_free_8(code.as_ptr());
+                return Err("PCRE2 could not allocate match data".into());
+            };
+            Ok(Self { code, match_data })
+        }
+    }
+
+    fn is_match(&mut self, line: &[u8]) -> io::Result<bool> {
+        // SAFETY: Both PCRE2 objects are live, match data is exclusive, and the line length is valid.
+        let status = unsafe {
+            pcre::pcre2_match_8(
+                self.code.as_ptr(),
+                line.as_ptr(),
+                line.len(),
+                0,
+                0,
+                self.match_data.as_ptr(),
+                ptr::null_mut(),
+            )
+        };
+        match status {
+            pcre::PCRE2_ERROR_NOMATCH => Ok(false),
+            0.. => Ok(true),
+            _ => Err(io::Error::other(format!("PCRE2: {}", perl_error(status)))),
+        }
+    }
+}
+
+impl Drop for PerlRegex {
+    fn drop(&mut self) {
+        // SAFETY: This instance owns both allocations and frees each one once.
+        unsafe {
+            pcre::pcre2_match_data_free_8(self.match_data.as_ptr());
+            pcre::pcre2_code_free_8(self.code.as_ptr());
+        }
+    }
+}
+
+fn perl_error(status: libc::c_int) -> String {
+    let mut bytes = [0; 256];
+    // SAFETY: The writable buffer has the length passed to PCRE2.
+    let len = unsafe { pcre::pcre2_get_error_message_8(status, bytes.as_mut_ptr(), bytes.len()) };
+    match usize::try_from(len) {
+        Ok(len) => String::from_utf8_lossy(&bytes[..len]).into_owned(),
+        Err(_) => format!("error {status}"),
     }
 }
 
