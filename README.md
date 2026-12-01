@@ -1,26 +1,30 @@
 # rgrep
 
-Reconstrução didática do GNU grep em Rust para Linux e WSL. Busca em arquivos ou na entrada padrão com padrões literais e expressões regulares BRE, ERE ou PCRE.
+grep built in Rust.
 
-## Instalar pelo GitHub
+Because, why not?
 
-Você precisa do Rust com Cargo e de um compilador C. No Ubuntu ou WSL, instale o compilador com `sudo apt install build-essential`. Se ainda precisar do Rust, siga as instruções do [rustup](https://rustup.rs/).
+## do you have what it takes to run this?
 
-Com acesso ao repositório no GitHub, instale com:
+You’ll need Rust with Cargo and a C compiler. On Ubuntu or WSL, run `sudo apt install build-essential`. If you still need Rust, use [rustup](https://rustup.rs/).
+
+Run this:
 
 ```bash
 cargo install --locked --git https://github.com/ruben-acevedo/rgrep.git
 ```
 
-O Cargo instala o executável em `~/.cargo/bin` por padrão. Se o Bash do WSL ainda não encontrar o comando após uma instalação do Rust via rustup, abra outro terminal ou rode `. "$HOME/.cargo/env"`.
+Cargo installs the executable in `~/.cargo/bin` by default. If Bash on WSL still can’t find the command after installing Rust with rustup, open a new terminal or run `. "$HOME/.cargo/env"`.
 
-Se você já tem uma cópia local do projeto, também pode instalar da raiz dessa cópia:
+If you already have a local copy, run this from its root:
 
 ```bash
 cargo install --locked --path .
 ```
 
-## Usar
+## Usage
+
+rgrep is an educational reimplementation of GNU grep for Linux and WSL. It searches files or standard input using literal patterns or BRE, ERE, and PCRE regular expressions.
 
 ```bash
 rgrep --help
@@ -28,10 +32,10 @@ rgrep -n '^ID=' /etc/os-release
 printf 'a+b\naaab\n' | rgrep -nE 'a+b'
 ```
 
-O código de saída é `0` quando há seleção, `1` quando nenhuma linha é selecionada e `2` em caso de erro. Esta versão cobre as opções listadas em `--help`. A busca usa regras de caixa ASCII e trata a entrada como texto. Recursão, contexto e cores ficam fora desta versão.
+The exit status is `0` when at least one line is selected, `1` when no lines are selected, and `2` on error. This version supports the options listed in `--help`. It treats input as text and uses ASCII case rules. Recursive search, context lines, and colors are outside the scope of this version.
 
-## Explorar o código
+## Explore the code
 
-- [src/main.rs](src/main.rs) recebe as opções, lê cada linha e escreve a saída.
-- [src/matcher.rs](src/matcher.rs) reúne busca literal, regex POSIX e PCRE2.
-- [tests/compare_grep.py](tests/compare_grep.py) compara saída e status com o GNU grep local. Para rodar da raiz do projeto, use `cargo build && python3 tests/compare_grep.py`.
+- [src/main.rs](src/main.rs) parses options, reads each line, and writes the output.
+- [src/matcher.rs](src/matcher.rs) handles literal matching, POSIX regular expressions, and PCRE2.
+- [tests/compare_grep.py](tests/compare_grep.py) compares output and exit status with the local GNU grep. Run `cargo build && python3 tests/compare_grep.py` from the project root.
