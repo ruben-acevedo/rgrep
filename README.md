@@ -36,6 +36,19 @@ The exit status is `0` when at least one line is selected, `1` when no lines are
 
 In BRE (`-G`, the default) and ERE (`-E`), the libc regex engine does not match a NUL byte with `.`. For example, `a.b` skips a line containing `a<NUL>b`. A pattern file (`-f`) containing a literal NUL is rejected in these modes with exit status `2`. These limits also apply with `-a`.
 
+## Fixed-string search benchmark
+
+On a repetitive 2 MB line, the optimized `rgrep -F` took **5.24 ms**, down from **853.43 ms** on the same machine. That is about **163× faster** for this input.
+
+```text
+                      Median time     █ ≈ 25 ms
+rgrep before            853.43 ms     ██████████████████████████████████▏
+rgrep after               5.24 ms     ▎
+GNU grep 3.12             8.38 ms     ▍
+```
+
+Each time is the median of three runs, including process startup and reading standard input. Both rgrep binaries were built with `cargo build --release --locked`. Each program ran with `-F -f pattern` under `LC_ALL=C`. The input was one line of 2,000,000 `a` bytes followed by a newline, and the pattern file contained 32,768 `a` bytes followed by `b`. All runs returned exit status `1` with empty output.
+
 ## Explore the code
 
 - [src/main.rs](src/main.rs) parses options, reads each line, and writes the output.

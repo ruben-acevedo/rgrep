@@ -15,7 +15,7 @@ pub enum Syntax {
 
 pub enum Matcher {
     Fixed {
-        patterns: Vec<Vec<u8>>,
+        patterns: Vec<FixedPattern>,
         ignore_case: bool,
         whole_line: bool,
     },
@@ -35,7 +35,10 @@ impl Matcher {
     ) -> Result<Self, String> {
         Ok(match syntax {
             Syntax::Fixed => Self::Fixed {
-                patterns: patterns.to_vec(),
+                patterns: patterns
+                    .iter()
+                    .map(|pattern| FixedPattern::new(pattern, ignore_case, whole_line))
+                    .collect(),
                 ignore_case,
                 whole_line,
             },
@@ -76,25 +79,17 @@ impl Matcher {
                 patterns,
                 ignore_case,
                 whole_line,
-            } => {
-                let equal = |a: &[u8], b: &[u8]| {
+            } => Ok(patterns.iter().any(|pattern| {
+                if *whole_line {
                     if *ignore_case {
-                        a.eq_ignore_ascii_case(b)
+                        line.eq_ignore_ascii_case(&pattern.bytes)
                     } else {
-                        a == b
+                        line == pattern.bytes
                     }
-                };
-                Ok(patterns.iter().any(|pattern| {
-                    if *whole_line {
-                        equal(line, pattern)
-                    } else {
-                        pattern.is_empty()
-                            || line
-                                .windows(pattern.len())
-                                .any(|window| equal(window, pattern))
-                    }
-                }))
-            }
+                } else {
+                    pattern.is_substring_of(line, *ignore_case)
+                }
+            })),
             Self::Posix {
                 patterns,
                 whole_line,
@@ -108,6 +103,61 @@ impl Matcher {
             }
             Self::Perl(Some(pattern)) => pattern.is_match(line),
             Self::Perl(None) => Ok(false),
+        }
+    }
+}
+
+pub struct FixedPattern {
+    bytes: Vec<u8>,
+    prefix_lengths: Vec<usize>,
+}
+
+impl FixedPattern {
+    fn new(bytes: &[u8], ignore_case: bool, whole_line: bool) -> Self {
+        let mut pattern = Self {
+            bytes: bytes.to_vec(),
+            prefix_lengths: Vec::new(),
+        };
+        if !whole_line && bytes.len() > 1 {
+            pattern.prefix_lengths.reserve_exact(bytes.len());
+            pattern.prefix_lengths.push(0);
+            let mut matched = 0;
+            for &byte in &bytes[1..] {
+                matched = pattern.advance(matched, byte, ignore_case);
+                pattern.prefix_lengths.push(matched);
+            }
+        }
+        pattern
+    }
+
+    fn is_substring_of(&self, line: &[u8], ignore_case: bool) -> bool {
+        match self.bytes.as_slice() {
+            [] => return true,
+            [byte] if !ignore_case => return line.contains(byte),
+            _ if self.bytes.len() > line.len() => return false,
+            _ => {}
+        }
+        let mut matched = 0;
+        for &byte in line {
+            matched = self.advance(matched, byte, ignore_case);
+            if matched == self.bytes.len() {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn advance(&self, mut matched: usize, byte: u8, ignore_case: bool) -> usize {
+        // KMP reuses the longest prefix that still matches after a mismatch.
+        loop {
+            let expected = self.bytes[matched];
+            if expected == byte || (ignore_case && expected.eq_ignore_ascii_case(&byte)) {
+                return matched + 1;
+            }
+            if matched == 0 {
+                return 0;
+            }
+            matched = self.prefix_lengths[matched - 1];
         }
     }
 }
