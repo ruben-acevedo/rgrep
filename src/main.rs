@@ -8,16 +8,30 @@ use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::process::ExitCode;
 
-const HELP: &str = "Uso: rgrep [OPÇÕES] PADRÃO [ARQUIVO ...]
-     rgrep [OPÇÕES] -e PADRÃO | -f ARQUIVO [ARQUIVO ...]
-Sem arquivo ou com -, lê stdin. Status: 0 seleção, 1 sem seleção, 2 erro.
-  -G, -E, -F, -P  BRE (padrão), ERE, literal ou PCRE
-  -i, -v, -x      ignorar caixa ASCII, inverter, exigir linha inteira
-  -n, -H, -h      número de linha, mostrar ou ocultar nome do arquivo
-  -c, -l, -q      contagem, nomes dos arquivos, modo silencioso
-  -a              tratar a entrada como texto (comportamento padrão)
-  -e, -f          fornecer padrão ou ler padrões de um arquivo
-  --help          mostrar esta ajuda
+const HELP: &str = "Usage: rgrep [OPTIONS] PATTERN [FILE ...]
+       rgrep [OPTIONS] {-e PATTERN | -f PATTERN_FILE} ... [FILE ...]
+
+Read standard input when FILE is omitted or is -.
+
+  -G              use basic regular expressions (default)
+  -E              use extended regular expressions
+  -F              match literal strings
+  -P              use a Perl-compatible regular expression (one pattern only)
+  -i              ignore ASCII case
+  -v              select non-matching lines
+  -x              match whole lines only
+  -n              show line numbers
+  -H              show file names
+  -h              hide file names
+  -c              print the count of selected lines per file
+  -l              list files with selected lines
+  -q              suppress standard output
+  -a              treat input as text (default)
+  -e PATTERN      use PATTERN for matching
+  -f PATTERN_FILE  read patterns from PATTERN_FILE
+  --help          display this help
+
+Exit status is 0 if a line is selected, 1 if no lines are selected, or 2 on error.
 ";
 
 #[derive(Clone, Copy, Default)]
@@ -61,7 +75,7 @@ impl Options {
                 (true, b"--help") => return Ok(None),
                 (true, b"--") => parse_flags = false,
                 (true, [b'-', b'-', ..]) => {
-                    return Err(format!("opção desconhecida: {}", arg.to_string_lossy()));
+                    return Err(format!("unknown option: {}", arg.to_string_lossy()));
                 }
                 (true, [b'-', flags @ ..]) if !flags.is_empty() => {
                     for (index, &flag) in flags.iter().enumerate() {
@@ -88,7 +102,7 @@ impl Options {
                                 let tail = &flags[index + 1..];
                                 let value = if tail.is_empty() {
                                     args.next().ok_or_else(|| {
-                                        format!("falta argumento para -{}", char::from(flag))
+                                        format!("missing argument for -{}", char::from(flag))
                                     })?
                                 } else {
                                     OsString::from_vec(tail.to_vec())
@@ -97,7 +111,7 @@ impl Options {
                                 options.read_patterns(flag, &value)?;
                                 break;
                             }
-                            _ => return Err(format!("opção desconhecida: -{}", char::from(flag))),
+                            _ => return Err(format!("unknown option: -{}", char::from(flag))),
                         }
                     }
                 }
@@ -107,7 +121,9 @@ impl Options {
 
         let mut operands = operands.into_iter();
         if !explicit_pattern {
-            let pattern = operands.next().ok_or("informe um padrão (veja --help)")?;
+            let pattern = operands
+                .next()
+                .ok_or("missing search pattern (see --help)")?;
             add_patterns(&mut options.patterns, pattern.as_bytes());
         }
         options.files = operands.collect();
@@ -119,7 +135,7 @@ impl Options {
 
     fn set_syntax(&mut self, syntax: Syntax) -> Result<(), String> {
         if self.syntax.is_some_and(|current| current != syntax) {
-            return Err("modos de busca conflitantes".into());
+            return Err("conflicting pattern syntax options".into());
         }
         self.syntax = Some(syntax);
         Ok(())
@@ -138,7 +154,7 @@ impl Options {
             }
             .map_err(|error| format!("{}: {error}", value.to_string_lossy()))?;
             if !data.is_empty() {
-                // No arquivo, a quebra final encerra o padrão anterior.
+                // A trailing newline terminates the final pattern in the file.
                 add_patterns(
                     &mut self.patterns,
                     data.strip_suffix(b"\n").unwrap_or(&data),

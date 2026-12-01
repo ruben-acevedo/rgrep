@@ -1,4 +1,4 @@
-"""Compara a seleção e o status com o GNU grep local, em LC_ALL=C."""
+"""Compare line selection and exit status with the local GNU grep under LC_ALL=C."""
 import os
 import pathlib
 import subprocess
@@ -8,13 +8,13 @@ ENV = {**os.environ, "LC_ALL": "C"}
 PROGRAMS = ("/usr/bin/grep", "./target/debug/rgrep")
 
 cases = [
-    (["-n", "error"], b"info\nerror: disco\n"),
+    (["-n", "error"], b"info\nerror: disk\n"),
     (["-F", "a+b"], b"a+b\naaab\n"),
     (["-E", "a+b"], b"a+b\naaab\n"),
     (["a+b"], b"a+b\naaab\n"),
     (["-P", "foo(?=bar)"], b"foobar\nfoobaz\n"),
     (["-x", "x"], b"x"),
-    (["faltou"], b"presente\n"),
+    (["missing"], b"present\n"),
     (["-E", "["], b""),
     (["-q", "x"], b"x\n"),
     (["-a", "x"], b"\xffx\n\x00x\n"),
@@ -65,4 +65,4 @@ with tempfile.TemporaryDirectory() as directory:
         actual = rust.returncode, rust.stdout, bool(rust.stderr)
         assert actual == expected, (args, expected, actual)
 
-print(f"{len(cases)} casos diferenciais passaram")
+print(f"{len(cases)} comparison cases passed")

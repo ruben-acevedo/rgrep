@@ -56,7 +56,7 @@ impl Matcher {
             }
             Syntax::Perl => {
                 if patterns.len() > 1 {
-                    return Err("-P aceita apenas um padrão neste rgrep".into());
+                    return Err("-P supports only one pattern".into());
                 }
                 let patterns = patterns
                     .iter()
@@ -131,9 +131,9 @@ pub struct PosixRegex(libc::regex_t);
 
 impl PosixRegex {
     fn compile(pattern: &[u8], flags: libc::c_int) -> Result<Self, String> {
-        let pattern = CString::new(pattern).map_err(|_| "byte NUL no padrão BRE/ERE")?;
+        let pattern = CString::new(pattern).map_err(|_| "NUL byte in BRE/ERE pattern")?;
         let mut regex = MaybeUninit::<libc::regex_t>::uninit();
-        // SAFETY: os ponteiros são válidos e regcomp inicializa regex em caso de sucesso.
+        // SAFETY: Both pointers are valid, and regcomp initializes regex on success.
         unsafe {
             let status = libc::regcomp(regex.as_mut_ptr(), pattern.as_ptr(), flags);
             if status != 0 {
@@ -145,12 +145,12 @@ impl PosixRegex {
 
     fn is_match(&self, line: &[u8], whole_line: bool) -> io::Result<bool> {
         let end = libc::regoff_t::try_from(line.len())
-            .map_err(|_| io::Error::other("linha grande demais para o motor POSIX"))?;
+            .map_err(|_| io::Error::other("line too long for the POSIX regex engine"))?;
         let mut span = libc::regmatch_t {
             rm_so: 0,
             rm_eo: end,
         };
-        // SAFETY: REG_STARTEND limita a leitura ao intervalo de bytes em span.
+        // SAFETY: REG_STARTEND bounds reads to the byte range in span.
         let status = unsafe {
             libc::regexec(
                 &self.0,
@@ -170,14 +170,14 @@ impl PosixRegex {
 
 impl Drop for PosixRegex {
     fn drop(&mut self) {
-        // SAFETY: este tipo só assume propriedade após regcomp bem-sucedido.
+        // SAFETY: This type takes ownership only after regcomp succeeds.
         unsafe { libc::regfree(&mut self.0) }
     }
 }
 
 fn regex_error(status: libc::c_int) -> String {
     let mut bytes = [0; 256];
-    // SAFETY: na glibc, preg pode ser NULL para obter a mensagem do código de erro.
+    // SAFETY: With glibc, regerror accepts a null regex pointer for an error code.
     unsafe { libc::regerror(status, ptr::null(), bytes.as_mut_ptr().cast(), bytes.len()) };
     let end = bytes
         .iter()
