@@ -34,6 +34,8 @@ printf 'a+b\naaab\n' | rgrep -nE 'a+b'
 
 The exit status is `0` when at least one line is selected, `1` when no lines are selected, and `2` on error. This version supports the options listed in `--help`. It treats input as text and uses ASCII case rules. Recursive search, context lines, and colors are outside the scope of this version.
 
+In BRE (`-G`, the default) and ERE (`-E`), the libc regex engine does not match a NUL byte with `.`. For example, `a.b` skips a line containing `a<NUL>b`. A pattern file (`-f`) containing a literal NUL is rejected in these modes with exit status `2`. These limits also apply with `-a`.
+
 ## Explore the code
 
 - [src/main.rs](src/main.rs) parses options, reads each line, and writes the output.

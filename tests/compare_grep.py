@@ -1,4 +1,4 @@
-"""Compare line selection and exit status with the local GNU grep under LC_ALL=C."""
+"""Check GNU grep parity and rgrep's documented NUL limits under LC_ALL=C."""
 import os
 import pathlib
 import subprocess
@@ -67,4 +67,21 @@ with tempfile.TemporaryDirectory() as directory:
         actual = rust.returncode, rust.stdout, bool(rust.stderr)
         assert actual == expected, (args, expected, actual)
 
+    patterns.write_bytes(b"a\0b\n")
+    nul_cases = [
+        (["-a", mode, *args], expected)
+        for mode in ("-G", "-E")
+        for args, expected in [
+            (["a.b"], (0, b"acb\n", False)),
+            (["-f", patterns], (2, b"", True)),
+        ]
+    ]
+    for args, expected in nul_cases:
+        result = subprocess.run(
+            [PROGRAMS[1], *args], input=b"a\0b\nacb\n", capture_output=True, env=ENV
+        )
+        actual = result.returncode, result.stdout, bool(result.stderr)
+        assert actual == expected, (args, expected, actual)
+
 print(f"{len(cases)} comparison cases passed")
+print(f"{len(nul_cases)} NUL behavior cases passed")
